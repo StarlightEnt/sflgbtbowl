@@ -76,6 +76,73 @@
   font-weight: 600;
 }
 
+// An open spot left by a departed bowler: muted and not clickable.
+.vacantRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 4px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--sflgbtbowl-ink-dim);
+  opacity: 0.7;
+}
+
+.formerTag {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--sflgbtbowl-ink-dim);
+}
+
+.departureBox {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(184, 116, 255, 0.2);
+  font-size: 0.8rem;
+
+  label {
+    display: block;
+    color: var(--sflgbtbowl-ink-dim);
+    margin-bottom: 4px;
+  }
+
+  input {
+    font-family: "Inter", sans-serif;
+    font-size: 0.85rem;
+    padding: 6px 8px;
+    border: 1px solid rgba(244, 241, 251, 0.16);
+    border-radius: 6px;
+    background: rgba(11, 10, 20, 0.6);
+    color: var(--sflgbtbowl-ink);
+    color-scheme: dark;
+  }
+}
+
+.departureActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.btnDeparture {
+  font-family: "Inter", sans-serif;
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: var(--sflgbtbowl-ink);
+  background: none;
+  border: 1px solid rgba(244, 241, 251, 0.3);
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
 .capStar {
   color: var(--sflgbtbowl-yellow);
   font-size: 0.8rem;

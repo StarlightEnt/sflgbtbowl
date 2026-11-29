@@ -1,16 +1,32 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { bowlerDisplayName } from "@/lib/displayName";
 import BylawsCard from "./BylawsCard";
 import FinanceSummary from "./FinanceSummary";
+import DepartureControls from "./DepartureControls";
 import styles from "./MemberRoster.module.scss";
 
 function formatAvg(n) {
   return n > 0 ? String(Math.round(n)) : null;
 }
 
+// "2026-11-04" -> "11/4"
+function shortDate(iso) {
+  const [, month, day] = iso.split("-").map(Number);
+  return `${month}/${day}`;
+}
+
+function teamLabel(row) {
+  const [latest] = row.departures;
+  if (row.onTeam || !latest) return row.team;
+  return `Substitute (formerly ${latest.team}, through ${shortDate(latest.lastBowled)})`;
+}
+
 function BowlerModal({ bowlerId, leagueSlug, onClose }) {
+  const router = useRouter();
+  const [version, setVersion] = useState(0);
   const [data, setData] = useState(null);
   const [status, setStatus] = useState("loading");
   const [loadError, setLoadError] = useState("");
@@ -54,7 +70,13 @@ function BowlerModal({ bowlerId, leagueSlug, onClose }) {
     return () => {
       cancelled = true;
     };
-  }, [bowlerId, leagueSlug]);
+  }, [bowlerId, leagueSlug, version]);
+
+  // After a departure change: reload this card and the roster behind it.
+  function handleRosterChange() {
+    setVersion((v) => v + 1);
+    router.refresh();
+  }
 
   async function handleSave() {
     setSaveStatus("saving");
@@ -229,11 +251,18 @@ function BowlerModal({ bowlerId, leagueSlug, onClose }) {
 
             <div className={styles.leaguesLabel}>Leagues</div>
             {data.leagues.map((l, i) => {
-              const canEditThisRow = data.canEditCaptain && l.isCurrentSeason;
+              // A substitute can't be made captain; a leftover flag can still be cleared.
+              const canEditThisRow =
+                data.canEditCaptain && l.isCurrentSeason && (l.onTeam || l.captain);
               return (
                 <div key={i} className={styles.leagueBlock}>
                   <div className={styles.lname}>{l.league}</div>
-                  <div className={styles.lteam}>{l.team}</div>
+                  <div className={styles.lteam}>{teamLabel(l)}</div>
+                  {(l.onTeam ? l.departures : l.departures.slice(1)).map((d) => (
+                    <div key={`${d.team}-${d.lastBowled}`} className={styles.lavg}>
+                      Formerly {d.team}, through {shortDate(d.lastBowled)}
+                    </div>
+                  ))}
                   <div className={styles.lavg}>Real average: {l.avg ?? "Not yet established"}</div>
                   {l.finance && <FinanceSummary finance={l.finance} />}
                   <label className={styles.capCheckbox}>
@@ -250,6 +279,14 @@ function BowlerModal({ bowlerId, leagueSlug, onClose }) {
                   </label>
                   {canEditThisRow && captainSaveStatus === "error" && (
                     <div className={styles.statusError}>✕ {captainSaveError}</div>
+                  )}
+                  {data.canManageDeparture && l.isCurrentSeason && (
+                    <DepartureControls
+                      row={l}
+                      bowlerId={bowlerId}
+                      leagueSlug={leagueSlug}
+                      onChange={handleRosterChange}
+                    />
                   )}
                 </div>
               );
@@ -333,6 +370,12 @@ export default function MemberRoster({ teams, subs, currentBylaws, leagueSlug, l
                   <span className={styles.bavg}>{formatAvg(m.realAverage) ?? "—"}</span>
                 </div>
               ))}
+              {team.vacancies.map((id) => (
+                <div key={`vacant-${id}`} className={styles.vacantRow}>
+                  <span>VACANT</span>
+                  <span>—</span>
+                </div>
+              ))}
             </div>
           ))}
         </div>
@@ -360,6 +403,9 @@ export default function MemberRoster({ teams, subs, currentBylaws, leagueSlug, l
                       {" "}
                       ★
                     </span>
+                  )}
+                  {m.formerTeam && (
+                    <span className={styles.formerTag}>formerly {m.formerTeam}</span>
                   )}
                 </span>
                 <span className={styles.bavg}>{formatAvg(m.realAverage) ?? "—"}</span>

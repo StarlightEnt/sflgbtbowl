@@ -32,7 +32,13 @@ async function getMembership(bowlerId, seasonId) {
 // in the league/season the modal was opened from — that's the only row
 // the Team Captain checkbox is ever editable for, since is_captain
 // lives per league_membership (one per season), not per bowler.
-async function loadLeagues(bowlerId, currentSeasonId, scope = null, isOwnCard = false) {
+async function loadLeagues(
+  bowlerId,
+  currentSeasonId,
+  scope = null,
+  isOwnCard = false,
+  isAdminViewer = false
+) {
   const rows = await sql`
     SELECT s.id AS season_id, l.name AS league_name, lm.team_id, t.team_name, lm.real_average, lm.is_captain
     FROM league_memberships lm
@@ -72,7 +78,26 @@ async function loadLeagues(bowlerId, currentSeasonId, scope = null, isOwnCard = 
     }
   }
 
+  // Teams this bowler left mid-season, visible to any member. The record
+  // id (for the admin controls) is only sent to admins.
+  const departureRows = await sql`
+    SELECT d.id, d.season_id, d.team_id, d.vacancy_open, t.team_name,
+           to_char(d.last_bowled, 'YYYY-MM-DD') AS last_bowled
+    FROM team_departures d
+    JOIN teams t ON t.id = d.team_id
+    WHERE d.bowler_id = ${bowlerId}
+    ORDER BY d.last_bowled DESC, d.id DESC
+  `;
+
   return rows.map((r) => ({
+    onTeam: r.team_id != null,
+    departures: departureRows
+      .filter((d) => d.season_id === r.season_id)
+      .map((d) => ({
+        ...(isAdminViewer ? { id: d.id, vacancyOpen: d.vacancy_open } : {}),
+        team: d.team_name,
+        lastBowled: d.last_bowled,
+      })),
     ...(financeBySeason.has(r.season_id)
       ? { finance: financeBySeason.get(r.season_id) }
       : {}),
@@ -140,7 +165,13 @@ export async function GET(req, { params }) {
     targetMembership,
     seasonId: season?.id ?? null,
   });
-  const leagues = await loadLeagues(bowlerId, season?.id ?? null, scope, isOwnCard);
+  const leagues = await loadLeagues(
+    bowlerId,
+    season?.id ?? null,
+    scope,
+    isOwnCard,
+    isAdminViewer
+  );
   const canViewContact = canViewContactInfo({
     isAdmin: isAdminViewer,
     isOfficer: isOfficerViewer,
@@ -160,6 +191,7 @@ export async function GET(req, { params }) {
     // covers officers and self-editing identity fields (see the modal's
     // own copy: "Only admins can change the captain flag").
     canEditCaptain: isAdminViewer,
+    canManageDeparture: isAdminViewer,
     canViewContact,
     leagues,
   };
@@ -217,11 +249,14 @@ export async function PUT(req, { params }) {
       UPDATE league_memberships
       SET is_captain = ${body.isCaptain}
       WHERE bowler_id = ${bowlerId} AND season_id = ${captainSeason.id}
+        AND (team_id IS NOT NULL OR ${body.isCaptain} = false)
       RETURNING bowler_id
     `;
     if (capRows.length === 0) {
       return Response.json(
-        { error: "This bowler has no roster spot in the current season for that league" },
+        { error: body.isCaptain
+              ? "Only a bowler on a team in the current season can be captain"
+              : "This bowler has no roster spot in the current season for that league" },
         { status: 400 }
       );
     }
