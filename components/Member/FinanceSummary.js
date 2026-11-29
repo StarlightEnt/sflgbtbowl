@@ -62,7 +62,7 @@ export default function FinanceSummary({ finance }) {
           ⚠ Your team position is behind on payments — check in with an officer
         </div>
       )}
-      {asOf && <div className={styles.asOf}>Payments as of {formatDay(asOf)}</div>}
+      {asOf && <div className={styles.asOf}>Payments updated {formatDay(asOf)}</div>}
     </div>
   );
 }
