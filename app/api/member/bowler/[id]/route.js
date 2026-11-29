@@ -249,11 +249,14 @@ export async function PUT(req, { params }) {
       UPDATE league_memberships
       SET is_captain = ${body.isCaptain}
       WHERE bowler_id = ${bowlerId} AND season_id = ${captainSeason.id}
+        AND (team_id IS NOT NULL OR ${body.isCaptain} = false)
       RETURNING bowler_id
     `;
     if (capRows.length === 0) {
       return Response.json(
-        { error: "This bowler has no roster spot in the current season for that league" },
+        { error: body.isCaptain
+              ? "Only a bowler on a team in the current season can be captain"
+              : "This bowler has no roster spot in the current season for that league" },
         { status: 400 }
       );
     }

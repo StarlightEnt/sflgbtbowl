@@ -1,5 +1,5 @@
 // Migration: Team departures (bowlers who leave a team mid-season)
-// Run date: (not yet run)
+// Run date: 2026-11-29
 // Status: NOT YET RUN
 //
 // A departed bowler becomes a substitute (league_memberships.team_id is

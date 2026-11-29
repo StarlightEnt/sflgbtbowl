@@ -1,4 +1,8 @@
-// One-time cleanup (November 29, 2026), LGBT Wednesday Community:
+// One-time cleanup (November 29, 2026).
+// Gay Games:
+//   - delete six substitute records made from the "Last Week's Top Scores"
+//     lines under the substitute list
+// LGBT Wednesday Community:
 //   - delete the second Todd Barrett record (217; the Week 9 sheet listed
 //     him twice). Record 131 is kept.
 //   - delete five records made from web-link lines on the Week 11 sheet
@@ -26,6 +30,17 @@ const REMOVE = [
 ];
 const TEAM = { number: 5, from: "O'Malley & The S", to: "O'Malley & The Sallys" };
 
+// Matched by exact name among Gay Games substitutes; `count` is the most
+// records that may carry that name.
+const GG_LEAGUE = "Gay Games%";
+const GG_JUNK = [
+  { first: "Last", last: "Week's Top Scores", count: 1 },
+  { first: "Team", last: "Scratch Game", count: 1 },
+  { first: "Div", last: "(160-300)", count: 1 },
+  { first: "Div", last: "(0-159)", count: 1 },
+  { first: "Scratch", last: "Game", count: 2 },
+];
+
 const REFERENCES = [
   ["finance_rows", "bowler_id"],
   ["scheduling_requests", "bowler_id"],
@@ -35,6 +50,15 @@ const REFERENCES = [
   ["announcements", "posted_by_bowler_id"],
   ["team_departures", "bowler_id"],
 ];
+
+async function references(client, id) {
+  const found = [];
+  for (const [table, column] of REFERENCES) {
+    const used = await client.query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${column} = $1`, [id]);
+    if (used.rows[0].n > 0) found.push(`Record ${id} is used in ${table}.${column}`);
+  }
+  return found;
+}
 
 export async function cleanupRoster(client, { apply, log = console.log }) {
   const problems = [];
@@ -62,10 +86,7 @@ export async function cleanupRoster(client, { apply, log = console.log }) {
     if (bowler.email || bowler.phone || bowler.usbc_id) {
       problems.push(`Record ${target.id} has contact details`);
     }
-    for (const [table, column] of REFERENCES) {
-      const used = await client.query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${column} = $1`, [target.id]);
-      if (used.rows[0].n > 0) problems.push(`Record ${target.id} is used in ${table}.${column}`);
-    }
+    problems.push(...(await references(client, target.id)));
     const memberships = await client.query(
       `SELECT lm.season_id, lm.real_average, t.team_name
        FROM league_memberships lm LEFT JOIN teams t ON t.id = lm.team_id
@@ -83,6 +104,43 @@ export async function cleanupRoster(client, { apply, log = console.log }) {
     }
     if (memberships.rows.length === 0) log(`  delete ${target.id}: no season membership`);
     removable.push(target.id);
+  }
+
+  const league = await client.query(`SELECT id FROM leagues WHERE name ILIKE $1`, [GG_LEAGUE]);
+  if (league.rows.length !== 1) {
+    problems.push(`Expected one Gay Games league, found ${league.rows.length}`);
+  }
+  for (const target of league.rows.length === 1 ? GG_JUNK : []) {
+    const name = `${target.first} ${target.last}`;
+    const { rows } = await client.query(
+      `SELECT DISTINCT b.id, b.email, b.phone, b.usbc_id
+       FROM bowlers b
+       JOIN league_memberships lm ON lm.bowler_id = b.id
+       JOIN seasons s ON s.id = lm.season_id
+       WHERE s.league_id = $1 AND b.first_name = $2 AND b.last_name = $3
+       ORDER BY b.id`,
+      [league.rows[0].id, target.first, target.last]
+    );
+    if (rows.length === 0) log(`  Gay Games "${name}": already gone`);
+    if (rows.length > target.count) {
+      problems.push(`Found ${rows.length} Gay Games records named "${name}", expected ${target.count}`);
+    }
+    for (const bowler of rows) {
+      if (bowler.email || bowler.phone || bowler.usbc_id) {
+        problems.push(`Record ${bowler.id} has contact details`);
+      }
+      problems.push(...(await references(client, bowler.id)));
+      const memberships = await client.query(
+        `SELECT lm.team_id, s.league_id FROM league_memberships lm
+         JOIN seasons s ON s.id = lm.season_id WHERE lm.bowler_id = $1`,
+        [bowler.id]
+      );
+      if (memberships.rows.some((m) => m.league_id !== league.rows[0].id || m.team_id !== null)) {
+        problems.push(`Record ${bowler.id} is on a team or in another league`);
+      }
+      log(`  delete ${bowler.id}: "${name}" (Gay Games substitute)`);
+      removable.push(bowler.id);
+    }
   }
 
   const team = await client.query(

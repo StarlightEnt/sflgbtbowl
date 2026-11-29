@@ -251,7 +251,9 @@ function BowlerModal({ bowlerId, leagueSlug, onClose }) {
 
             <div className={styles.leaguesLabel}>Leagues</div>
             {data.leagues.map((l, i) => {
-              const canEditThisRow = data.canEditCaptain && l.isCurrentSeason;
+              // A substitute can't be made captain; a leftover flag can still be cleared.
+              const canEditThisRow =
+                data.canEditCaptain && l.isCurrentSeason && (l.onTeam || l.captain);
               return (
                 <div key={i} className={styles.leagueBlock}>
                   <div className={styles.lname}>{l.league}</div>
