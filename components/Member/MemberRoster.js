@@ -257,8 +257,8 @@ function BowlerModal({ bowlerId, leagueSlug, onClose }) {
 
             <div className={styles.modalNote}>
               Identity fields (name, email, phone, USBC ID) are shared everywhere. Team Captain is
-              set per league/team and controls who can submit pre-bowl/makeup requests for that
-              team. Only admins can change the captain flag.
+              set per league/team and controls who is copied on that team&apos;s pre-bowl/makeup
+              requests. Only admins can change the captain flag.
             </div>
           </>
         )}

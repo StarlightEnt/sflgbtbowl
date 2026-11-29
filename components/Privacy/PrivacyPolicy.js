@@ -24,8 +24,11 @@ export default function PrivacyPolicy() {
         or a league officer added them.
       </p>
       <p>
-        <strong>Pre-bowl and makeup requests:</strong> If you&apos;re a team captain, requests
-        you submit (team, date, reason) are recorded and emailed to the league officers.
+        <strong>Pre-bowl and makeup requests:</strong> Requests submitted by bowlers (the
+        bowlers named, team, week, date, reason, and who submitted it) are recorded and emailed
+        to the league officers, your team captain, the opposing team captain, the submitter and
+        the bowlers named. Those recipients can see each other&apos;s email addresses on that
+        message.
       </p>
       <p>
         <strong>Messages to officers:</strong> Messages sent through the &quot;Message the

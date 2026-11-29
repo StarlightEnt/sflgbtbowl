@@ -94,3 +94,29 @@
   font-size: 0.92rem;
   padding: 11px 24px;
 }
+
+.bowlerList {
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  legend {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--sflgbtbowl-ink-dim);
+    margin-bottom: 8px;
+  }
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--sflgbtbowl-ink-dim);
+}
+
+.emergency {
+  margin-bottom: 16px;
+}
