@@ -13,8 +13,17 @@
  *   - onSheetEdit: fires when a person edits a team tab or Web Summary and
  *     syncs right away (unless one ran in the last 30 seconds).
  *   - timerTick: runs every minute; picks up any edit that was held back,
- *     and checks for formula-only changes (e.g. the date rolling over)
- *     every 10 minutes. Unchanged data is not re-sent except hourly.
+ *     and re-checks for formula-only changes every 10 minutes. Unchanged
+ *     data is not re-sent except hourly.
+ *
+ * "Payments updated" date:
+ *   The as-of date (B2) is the last day a person edited a team tab, kept
+ *   in F2 by onSheetEdit, not today's date. So a week is only counted
+ *   (and teams only judged on it) once payments have been touched after
+ *   it. Edits to Web Summary do not move the date. C2 still overrides B2
+ *   for testing.
+ *
+ * Run setupLastEditDate() once to set this up.
  *
  * Run installTriggers() once (it replaces any older triggers).
  * Run syncNow() to force a sync by hand.
@@ -28,6 +37,12 @@ var SHEET_NAME = 'Web Summary';
 var FIRST_ROW = 13;
 var LAST_ROW = 124;
 var HEARTBEAT_MINUTES = 60; // re-send unchanged data at least this often
+
+var STAMP_LABEL = 'Team tabs last edited';
+var STAMP_LABEL_CELL = 'F1';
+var STAMP_CELL = 'F2';
+var STARTING_EDIT_DATE = [2026, 11, 19]; // used by setup only when F2 is empty
+var FINAL2_WEEK = 8; // league rule 3: final two weeks are due by week 8
 
 function props_() {
   return PropertiesService.getScriptProperties();
@@ -171,17 +186,40 @@ function runSync_() {
   }
 }
 
+// Team tabs are named "1".."16".
+function isTeamTab_(name) {
+  return /^\d+$/.test(name);
+}
+
+// Written as a DATE() formula so the cell is a plain calendar day: a time
+// of day would make that day's own bowling week count as completed.
+function dateFormula_(year, month, day) {
+  return '=DATE(' + year + ',' + month + ',' + day + ')';
+}
+
+// Record today (spreadsheet time zone) as the last team-tab edit.
+function stampTeamTabEdit_() {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) return;
+  var parts = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-M-d').split('-');
+  var formula = dateFormula_(Number(parts[0]), Number(parts[1]), Number(parts[2]));
+  var cell = sheet.getRange(STAMP_CELL);
+  if (cell.getFormula() !== formula) cell.setFormula(formula).setNumberFormat('yyyy-mm-dd');
+}
+
 // Installable "on edit" trigger: a person changed a cell.
 function onSheetEdit(e) {
   var name = e && e.range ? e.range.getSheet().getName() : '';
   // Only the tabs that feed the summary: team tabs "1".."16" and Web Summary.
-  if (name !== SHEET_NAME && !/^\d+$/.test(name)) return;
+  if (name !== SHEET_NAME && !isTeamTab_(name)) return;
+  if (isTeamTab_(name)) stampTeamTabEdit_();
   props_().setProperty('DIRTY', '1');
   runSync_();
 }
 
 // Every minute: send any held-back edit; every 10 minutes re-check anyway
-// (covers formula-only changes such as the date rolling over).
+// (covers formula-only changes).
 function timerTick() {
   var p = props_();
   var dirty = p.getProperty('DIRTY') === '1';
@@ -198,6 +236,56 @@ function syncNow() {
     alert_('Finance sync failed: ' + e.message);
     throw e;
   }
+}
+
+// Run once by hand. Sets up the last-edit date (F2), points the as-of
+// date (B2) at it, ties the final-2 deadline (B6) to the week 8 date on
+// the Summary tab, then syncs. Safe to run again: a date already in F2 is
+// kept. Stops without changing anything if the sheet looks different from
+// what it expects.
+function setupLastEditDate() {
+  var ss = SpreadsheetApp.getActive();
+  var web = ss.getSheetByName(SHEET_NAME);
+  var summary = ss.getSheetByName('Summary');
+  if (!web || !summary) throw new Error('Expected tabs "' + SHEET_NAME + '" and "Summary"');
+
+  function expect(range, text) {
+    var found = String(web.getRange(range).getValue()).trim();
+    if (found !== text) throw new Error(range + ' should read "' + text + '" but reads "' + found + '"');
+  }
+  expect('A2', 'As-of date');
+  expect('A6', 'Final-2 deadline');
+
+  var label = String(web.getRange(STAMP_LABEL_CELL).getValue()).trim();
+  var stamp = web.getRange(STAMP_CELL);
+  var hasStamp = String(stamp.getValue()) !== '';
+  if (label !== STAMP_LABEL && (label !== '' || hasStamp)) {
+    throw new Error(STAMP_LABEL_CELL + ':' + STAMP_CELL + ' is already in use');
+  }
+
+  // Week 1 is column B of the Summary tab's date row.
+  var weekDate = summary.getRange(2, 1 + FINAL2_WEEK).getValue();
+  if (!(weekDate instanceof Date)) throw new Error('Summary tab has no date for week ' + FINAL2_WEEK);
+
+  web.getRange(STAMP_LABEL_CELL).setValue(STAMP_LABEL);
+  if (!hasStamp) {
+    stamp.setFormula(dateFormula_(STARTING_EDIT_DATE[0], STARTING_EDIT_DATE[1], STARTING_EDIT_DATE[2]));
+  }
+  stamp.setNumberFormat('yyyy-mm-dd');
+
+  web.getRange('B2').setFormula('=IF($C$2<>"",$C$2,$F$2)');
+  web.getRange('D2').setValue(
+    'Optional: type a date in C2 to test another week. Leave C2 blank to use the last team-tab edit date (F2).');
+  web.getRange('B6')
+    .setFormula('=INDEX(Summary!$B$2:$AD$2,1,' + FINAL2_WEEK + ')')
+    .setNumberFormat('yyyy-mm-dd');
+  web.getRange('D6').setValue('From the Summary tab: date of week ' + FINAL2_WEEK + ' (league rule 3).');
+
+  SpreadsheetApp.flush();
+  Logger.log('As-of date: ' + web.getRange('B2').getDisplayValue() +
+    ', completed weeks: ' + web.getRange('B3').getDisplayValue() +
+    ', final-2 deadline: ' + web.getRange('B6').getDisplayValue());
+  syncNow();
 }
 
 function installTriggers() {

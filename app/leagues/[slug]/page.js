@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatPoints, formatRecord } from "@/lib/formatPoints";
 import { getFlaggedTeamIds } from "@/lib/teamFlags";
+import { getPaymentsUpdatedDate } from "@/lib/finance/paymentsUpdated";
 import VenueLink from "@/components/Venues/VenueLink";
 import PrebowlForm from "@/components/Dashboard/PrebowlForm";
 import { buildWeekOptions, defaultWeekNumber, getLeagueRules } from "@/lib/scheduling/rules";
@@ -52,6 +53,15 @@ export default async function LeagueDashboardPage({ params }) {
     flaggedTeamIds = await getFlaggedTeamIds(season.id);
   } catch (err) {
     console.error("team flags lookup failed", err);
+  }
+
+  // When the treasurer's payment data last changed. Null for leagues
+  // without finance data (and on a failed lookup), which hides the line.
+  let paymentsUpdated = null;
+  try {
+    paymentsUpdated = await getPaymentsUpdatedDate(season.id);
+  } catch (err) {
+    console.error("payments updated lookup failed", err);
   }
 
   const [{ last_week: lastCompletedWeek }] = await sql`
@@ -233,6 +243,9 @@ export default async function LeagueDashboardPage({ params }) {
                   <span className={styles.flagLegendStar}>*</span> This team needs to check in with
                   an officer to resolve an issue.
                 </p>
+              )}
+              {paymentsUpdated && (
+                <p className={styles.paymentsUpdated}>Payments updated {paymentsUpdated}</p>
               )}
             </div>
 

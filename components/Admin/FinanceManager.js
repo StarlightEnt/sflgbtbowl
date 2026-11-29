@@ -94,7 +94,7 @@ function Section({ section }) {
     <div className={styles.card}>
       <div className={styles.cardTitle}>{section.title}</div>
       <div className={styles.cardSub}>
-        Payments as of <strong>{day(section.asOf)}</strong> · last synced{" "}
+        Payments updated <strong>{day(section.asOf)}</strong> · last synced{" "}
         {new Date(section.syncedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
         {section.final2Deadline ? ` · Final 2 weeks due ${day(section.final2Deadline)}` : ""}
       </div>
