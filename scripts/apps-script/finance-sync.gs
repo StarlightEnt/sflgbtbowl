@@ -17,13 +17,19 @@
  *     data is not re-sent except hourly.
  *
  * "Payments updated" date:
- *   The as-of date (B2) is the last day a person edited a team tab, kept
- *   in F2 by onSheetEdit, not today's date. So a week is only counted
- *   (and teams only judged on it) once payments have been touched after
- *   it. Edits to Web Summary do not move the date. C2 still overrides B2
- *   for testing.
+ *   The as-of date (B2) is the last day a person edited a weekly payment
+ *   cell on a team tab (B3:P9 or B16:O23), kept in F2 by onSheetEdit, not
+ *   today's date. So a week is only counted (and teams only judged on it)
+ *   once payments have been touched after it. Roster, week-count and Web
+ *   Summary edits sync but do not move the date. C2 still overrides B2 for
+ *   testing.
  *
- * Run setupLastEditDate() once to set this up.
+ * Vacancies:
+ *   A roster row named "Vacancy" or "VACANT" lowers that team's required
+ *   paid positions by one. A bowler who owes nothing is never counted as
+ *   missing a payment.
+ *
+ * Run setupLastEditDate() and then setupVacancyRule() once to set up.
  *
  * Run installTriggers() once (it replaces any older triggers).
  * Run syncNow() to force a sync by hand.
@@ -38,11 +44,19 @@ var FIRST_ROW = 13;
 var LAST_ROW = 124;
 var HEARTBEAT_MINUTES = 60; // re-send unchanged data at least this often
 
-var STAMP_LABEL = 'Team tabs last edited';
+var STAMP_LABEL = 'Payments last edited';
+var OLD_STAMP_LABEL = 'Team tabs last edited';
 var STAMP_LABEL_CELL = 'F1';
 var STAMP_CELL = 'F2';
 var STARTING_EDIT_DATE = [2026, 11, 19]; // used by setup only when F2 is empty
 var FINAL2_WEEK = 8; // league rule 3: final two weeks are due by week 8
+// Weekly payment cells on every team tab: weeks 1-15, then weeks 16-29.
+var PAYMENT_BLOCKS = [
+  { row: 3, lastRow: 9, column: 2, lastColumn: 16 },   // B3:P9
+  { row: 16, lastRow: 23, column: 2, lastColumn: 15 }  // B16:O23
+];
+var TEAM_FIRST_ROW = 13;
+var TEAM_LAST_ROW = 28;
 
 function props_() {
   return PropertiesService.getScriptProperties();
@@ -191,14 +205,22 @@ function isTeamTab_(name) {
   return /^\d+$/.test(name);
 }
 
+// True when the edited range touches any weekly payment cell.
+function touchesPaymentCells_(range) {
+  return PAYMENT_BLOCKS.some(function (b) {
+    return range.getRow() <= b.lastRow && range.getLastRow() >= b.row &&
+      range.getColumn() <= b.lastColumn && range.getLastColumn() >= b.column;
+  });
+}
+
 // Written as a DATE() formula so the cell is a plain calendar day: a time
 // of day would make that day's own bowling week count as completed.
 function dateFormula_(year, month, day) {
   return '=DATE(' + year + ',' + month + ',' + day + ')';
 }
 
-// Record today (spreadsheet time zone) as the last team-tab edit.
-function stampTeamTabEdit_() {
+// Record today (spreadsheet time zone) as the last payment edit.
+function stampPaymentEdit_() {
   var ss = SpreadsheetApp.getActive();
   var sheet = ss.getSheetByName(SHEET_NAME);
   if (!sheet) return;
@@ -213,7 +235,7 @@ function onSheetEdit(e) {
   var name = e && e.range ? e.range.getSheet().getName() : '';
   // Only the tabs that feed the summary: team tabs "1".."16" and Web Summary.
   if (name !== SHEET_NAME && !isTeamTab_(name)) return;
-  if (isTeamTab_(name)) stampTeamTabEdit_();
+  if (isTeamTab_(name) && touchesPaymentCells_(e.range)) stampPaymentEdit_();
   props_().setProperty('DIRTY', '1');
   runSync_();
 }
@@ -259,7 +281,7 @@ function setupLastEditDate() {
   var label = String(web.getRange(STAMP_LABEL_CELL).getValue()).trim();
   var stamp = web.getRange(STAMP_CELL);
   var hasStamp = String(stamp.getValue()) !== '';
-  if (label !== STAMP_LABEL && (label !== '' || hasStamp)) {
+  if (label !== STAMP_LABEL && label !== OLD_STAMP_LABEL && (label !== '' || hasStamp)) {
     throw new Error(STAMP_LABEL_CELL + ':' + STAMP_CELL + ' is already in use');
   }
 
@@ -275,7 +297,7 @@ function setupLastEditDate() {
 
   web.getRange('B2').setFormula('=IF($C$2<>"",$C$2,$F$2)');
   web.getRange('D2').setValue(
-    'Optional: type a date in C2 to test another week. Leave C2 blank to use the last team-tab edit date (F2).');
+    'Optional: type a date in C2 to test another week. Leave C2 blank to use the last payment edit date (F2).');
   web.getRange('B6')
     .setFormula('=INDEX(Summary!$B$2:$AD$2,1,' + FINAL2_WEEK + ')')
     .setNumberFormat('yyyy-mm-dd');
@@ -285,6 +307,94 @@ function setupLastEditDate() {
   Logger.log('As-of date: ' + web.getRange('B2').getDisplayValue() +
     ', completed weeks: ' + web.getRange('B3').getDisplayValue() +
     ', final-2 deadline: ' + web.getRange('B6').getDisplayValue());
+  syncNow();
+}
+
+// Formulas for one row of the Web Summary tables, before and after the
+// vacancy rule. "r" is the sheet row number.
+function vacancyFormulas_(r) {
+  var vacancies = 'COUNTIFS($A$13:$A$124,$S' + r + ',$C$13:$C$124,"Vacan*")';
+  var required = '($B$7-' + vacancies + ')';
+  var withWeeks = 'COUNTIFS($A$13:$A$124,$S' + r + ',$E$13:$E$124,">0")';
+  var stillOwing = 'COUNTIFS($A$13:$A$124,$S' + r + ',$E$13:$E$124,">0",$G$13:$G$124,">0")';
+  function unpaid(col) {
+    return {
+      before: '=IF($' + col + r + '="","",MAX(0,$B$7-$' + col + r + '))',
+      after: '=IF($' + col + r + '="","",MAX(0,' + required + '-$' + col + r + '))'
+    };
+  }
+  return {
+    // Missed both weeks: only bowlers who still owe something.
+    M: {
+      before: '=IF($K' + r + '="","",IF(AND(NOT($K' + r + '),NOT($L' + r + '),$E' + r + '>0),1,0))',
+      after: '=IF($K' + r + '="","",IF(AND(NOT($K' + r + '),NOT($L' + r + '),$E' + r + '>0,$G' + r + '>0),1,0))'
+    },
+    // Bowlers with weeks (on a vacancy team, those still owing).
+    U: {
+      before: '=IF($T' + r + '="","",' + withWeeks + ')',
+      after: '=IF($T' + r + '="","",IF(' + vacancies + '>0,' + stillOwing + ',' + withWeeks + '))'
+    },
+    X: unpaid('V'),
+    Y: unpaid('W'),
+    // Basis: exact when the bowlers match the positions required.
+    AB: {
+      before: '=IF($T' + r + '="","",IF($U' + r + '=$B$7,"exact","review"))',
+      after: '=IF($T' + r + '="","",IF($U' + r + '=' + required + ',"exact","review"))'
+    }
+  };
+}
+
+// Run once by hand. Applies the vacancy rule to the Web Summary formulas,
+// then syncs. Safe to run again. Stops without changing anything if any of
+// those formulas is not what it expects.
+function setupVacancyRule() {
+  var web = SpreadsheetApp.getActive().getSheetByName(SHEET_NAME);
+  if (!web) throw new Error('Sheet "' + SHEET_NAME + '" not found');
+  var columns = [
+    { col: 'M', first: FIRST_ROW, last: LAST_ROW },
+    { col: 'U', first: TEAM_FIRST_ROW, last: TEAM_LAST_ROW },
+    { col: 'X', first: TEAM_FIRST_ROW, last: TEAM_LAST_ROW },
+    { col: 'Y', first: TEAM_FIRST_ROW, last: TEAM_LAST_ROW },
+    { col: 'AB', first: TEAM_FIRST_ROW, last: TEAM_LAST_ROW }
+  ];
+  function squash(f) {
+    return String(f).replace(/\s+/g, '').toUpperCase();
+  }
+
+  // Check everything before writing anything.
+  var writes = columns.map(function (c) {
+    var range = web.getRange(c.col + c.first + ':' + c.col + c.last);
+    var current = range.getFormulas();
+    var next = current.map(function (row, i) {
+      var r = c.first + i;
+      var f = vacancyFormulas_(r)[c.col];
+      if (squash(row[0]) !== squash(f.before) && squash(row[0]) !== squash(f.after)) {
+        throw new Error('Unexpected formula in ' + c.col + r + ': ' + row[0]);
+      }
+      return [f.after];
+    });
+    return { range: range, formulas: next };
+  });
+  writes.forEach(function (w) { w.range.setFormulas(w.formulas); });
+
+  web.getRange(STAMP_LABEL_CELL).setValue(STAMP_LABEL);
+  web.getRange('D2').setValue(
+    'Optional: type a date in C2 to test another week. Leave C2 blank to use the last payment edit date (F2).');
+
+  SpreadsheetApp.flush();
+  // Report vacancy teams and flagged teams (columns S to AD).
+  var rows = web.getRange('S' + TEAM_FIRST_ROW + ':AD' + TEAM_LAST_ROW).getValues();
+  var names = web.getRange('A' + FIRST_ROW + ':C' + LAST_ROW).getValues();
+  rows.forEach(function (t) {
+    if (String(t[1]) === '') return;
+    var vacancies = names.filter(function (n) {
+      return n[0] === t[0] && /^vacan/i.test(String(n[2]));
+    }).length;
+    var flagged = Number(t[8]) > 0;
+    if (!vacancies && !flagged) return;
+    Logger.log('Team ' + t[0] + ' ' + t[1] + ': vacancies ' + vacancies +
+      ', positions in arrears ' + t[8] + ', basis ' + t[9] + ', flagged ' + flagged);
+  });
   syncNow();
 }
 
