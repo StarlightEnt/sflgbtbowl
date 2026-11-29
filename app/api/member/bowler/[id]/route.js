@@ -32,7 +32,7 @@ async function getMembership(bowlerId, seasonId) {
 // in the league/season the modal was opened from — that's the only row
 // the Team Captain checkbox is ever editable for, since is_captain
 // lives per league_membership (one per season), not per bowler.
-async function loadLeagues(bowlerId, currentSeasonId, scope = null) {
+async function loadLeagues(bowlerId, currentSeasonId, scope = null, isOwnCard = false) {
   const rows = await sql`
     SELECT s.id AS season_id, l.name AS league_name, lm.team_id, t.team_name, lm.real_average, lm.is_captain
     FROM league_memberships lm
@@ -59,6 +59,7 @@ async function loadLeagues(bowlerId, currentSeasonId, scope = null) {
     for (const f of finRows) {
       if (scope !== "all" && f.season_id !== scope) continue;
       financeBySeason.set(f.season_id, {
+        ownCard: isOwnCard,
         weeks: f.weeks,
         paid: Number(f.paid),
         owed: Number(f.owed),
@@ -139,7 +140,7 @@ export async function GET(req, { params }) {
     targetMembership,
     seasonId: season?.id ?? null,
   });
-  const leagues = await loadLeagues(bowlerId, season?.id ?? null, scope);
+  const leagues = await loadLeagues(bowlerId, season?.id ?? null, scope, isOwnCard);
   const canViewContact = canViewContactInfo({
     isAdmin: isAdminViewer,
     isOfficer: isOfficerViewer,

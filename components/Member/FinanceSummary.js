@@ -59,7 +59,10 @@ export default function FinanceSummary({ finance }) {
       {final2}
       {finance.inArrears && (
         <div className={`${styles.final2} ${styles.warn}`}>
-          ⚠ Your team position is behind on payments — check in with an officer
+          ⚠{" "}
+          {finance.ownCard
+            ? "Your team position is behind on payments — check in with an officer"
+            : "This bowler's team position is behind on payments"}
         </div>
       )}
       {asOf && <div className={styles.asOf}>Payments updated {formatDay(asOf)}</div>}
