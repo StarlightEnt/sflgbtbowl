@@ -65,6 +65,22 @@ export default async function LeagueRosterPage({ params }) {
     ORDER BY b.first_name, b.last_name
   `;
 
+  // Open spots show as VACANT; the latest departure tags a substitute.
+  const departureRows = await sql`
+    SELECT d.id, d.bowler_id, d.team_id, d.vacancy_open, t.team_name
+    FROM team_departures d
+    JOIN teams t ON t.id = d.team_id
+    WHERE d.season_id = ${season.id}
+    ORDER BY d.last_bowled, d.id
+  `;
+  const formerTeamByBowler = new Map(departureRows.map((d) => [d.bowler_id, d.team_name]));
+  const vacanciesByTeam = new Map();
+  for (const d of departureRows) {
+    if (!d.vacancy_open) continue;
+    if (!vacanciesByTeam.has(d.team_id)) vacanciesByTeam.set(d.team_id, []);
+    vacanciesByTeam.get(d.team_id).push(d.id);
+  }
+
   const membersByTeam = new Map();
   const subs = [];
   for (const m of memberRows) {
@@ -81,7 +97,7 @@ export default async function LeagueRosterPage({ params }) {
       if (!membersByTeam.has(m.team_id)) membersByTeam.set(m.team_id, []);
       membersByTeam.get(m.team_id).push(entry);
     } else {
-      subs.push(entry);
+      subs.push({ ...entry, formerTeam: formerTeamByBowler.get(m.bowler_id) ?? null });
     }
   }
 
@@ -90,6 +106,7 @@ export default async function LeagueRosterPage({ params }) {
     teamNumber: t.team_number,
     teamName: t.team_name,
     members: membersByTeam.get(t.id) ?? [],
+    vacancies: vacanciesByTeam.get(t.id) ?? [],
   }));
 
   const currentBylawsRows = await sql`

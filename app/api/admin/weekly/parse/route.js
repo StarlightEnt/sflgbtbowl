@@ -3,6 +3,8 @@ import { sql } from "@/lib/db";
 import { getCurrentSeason } from "@/lib/currentSeason";
 import { parseLeagueStandingsPDF } from "@/lib/pdf/parseLeagueStandings";
 import { matchWeeklyBowlers } from "@/lib/pdf/matchWeeklyBowlers";
+import { resolveDuplicateNames } from "@/lib/pdf/duplicateNames";
+import { keepFullTeamName } from "@/lib/pdf/keepFullTeamName";
 
 // This route, not the page it's used from, is the real security
 // boundary — a hidden page is never enough on its own. Writes nothing
@@ -29,6 +31,14 @@ export async function POST(req) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+
+  // The admin's answers for names listed twice, sent on a re-parse.
+  let duplicateDecisions = {};
+  try {
+    duplicateDecisions = JSON.parse(formData.get("duplicateDecisions") || "{}") ?? {};
+  } catch {
+    return Response.json({ error: "Malformed request data" }, { status: 400 });
+  }
 
   // Each team's stored name is last week's, since Publish is what syncs
   // team_name to this sheet. It's the parser's fallback for a renamed
@@ -73,9 +83,15 @@ export async function POST(req) {
     nickname: r.nickname,
   }));
 
+  const roster = resolveDuplicateNames({
+    teams: result.teams,
+    subs: result.subs,
+    decisions: duplicateDecisions,
+  });
+
   const diff = matchWeeklyBowlers({
-    parsedTeams: result.teams,
-    parsedSubs: result.subs,
+    parsedTeams: roster.teams,
+    parsedSubs: roster.subs,
     existingMemberships,
     teamIdByNumber,
   });
@@ -99,7 +115,7 @@ export async function POST(req) {
       return {
         teamId,
         teamNumber: row.team_number,
-        teamName: row.team_name,
+        teamName: keepFullTeamName(team.team_name, row.team_name),
         abbreviation: team.abbreviation,
         pointsWon: row.points_won,
         pointsLost: row.points_lost,
@@ -125,6 +141,17 @@ export async function POST(req) {
     })
     .filter(Boolean);
 
+  const duplicateNames = roster.duplicates.map((d) => ({
+    ...d,
+    entries: d.entries.map((e) => ({
+      ...e,
+      teamName:
+        e.teamNumber === null
+          ? "substitute"
+          : teamName(teamIdByNumber.get(e.teamNumber)) ?? `team ${e.teamNumber}`,
+    })),
+  }));
+
   const bowlerAverages =
     diff.matchedNoChange.length + rosterChanges.length + possibleMatches.length + diff.newBowlers.length;
 
@@ -146,5 +173,6 @@ export async function POST(req) {
     possibleMatches,
     newBowlers: diff.newBowlers,
     parseWarnings: result.warnings,
+    duplicateNames,
   });
 }

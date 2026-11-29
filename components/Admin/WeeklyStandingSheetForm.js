@@ -11,6 +11,7 @@ function resetReviewState(setters) {
   setters.setRosterDecisions({});
   setters.setMatchDecisions({});
   setters.setWarningAcks({});
+  setters.setDuplicateDecisions({});
   setters.setUploadStatus("idle");
   setters.setUploadError("");
   setters.setPublishStatus("idle");
@@ -27,6 +28,7 @@ export default function WeeklyStandingSheetForm({ seasonId, history, leagueSlug,
   const [rosterDecisions, setRosterDecisions] = useState({});
   const [matchDecisions, setMatchDecisions] = useState({});
   const [warningAcks, setWarningAcks] = useState({});
+  const [duplicateDecisions, setDuplicateDecisions] = useState({});
   const [publishStatus, setPublishStatus] = useState("idle");
   const [publishError, setPublishError] = useState("");
 
@@ -41,6 +43,7 @@ export default function WeeklyStandingSheetForm({ seasonId, history, leagueSlug,
     setRosterDecisions,
     setMatchDecisions,
     setWarningAcks,
+    setDuplicateDecisions,
     setUploadStatus,
     setUploadError,
     setPublishStatus,
@@ -50,11 +53,26 @@ export default function WeeklyStandingSheetForm({ seasonId, history, leagueSlug,
   async function handleFile(selectedFile) {
     resetReviewState(setters);
     setFile(selectedFile);
+    await parseFile(selectedFile, {});
+  }
+
+  // Answering a repeated name changes who matches whom, so the sheet is
+  // parsed again and the other review decisions start over.
+  async function handleDuplicate(key, decision) {
+    const next = { ...duplicateDecisions, [key]: decision };
+    setDuplicateDecisions(next);
+    setRosterDecisions({});
+    setMatchDecisions({});
+    await parseFile(file, next);
+  }
+
+  async function parseFile(selectedFile, decisions) {
     setUploadStatus("uploading");
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("leagueSlug", leagueSlug);
+      formData.append("duplicateDecisions", JSON.stringify(decisions));
       const res = await fetch("/api/admin/weekly/parse", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Parse failed");
@@ -75,7 +93,14 @@ export default function WeeklyStandingSheetForm({ seasonId, history, leagueSlug,
   const matchesResolved =
     !parseData || parseData.possibleMatches.every((m) => matchDecisions[m.tempId]);
   const warningsResolved = !parseData || parseData.parseWarnings.every((_, i) => warningAcks[i]);
-  const readyToPublish = parseData && rosterResolved && matchesResolved && warningsResolved;
+  const duplicatesResolved = !parseData || parseData.duplicateNames.length === 0;
+  const readyToPublish =
+    parseData &&
+    uploadStatus === "done" &&
+    duplicatesResolved &&
+    rosterResolved &&
+    matchesResolved &&
+    warningsResolved;
 
   async function handlePublish() {
     setPublishStatus("publishing");
@@ -297,6 +322,52 @@ export default function WeeklyStandingSheetForm({ seasonId, history, leagueSlug,
                     <p className={styles.helpNote}>
                       Each of these needs a decision before publishing. If a row belongs on the
                       dashboard, discard this upload instead and fix the team name on the sheet.
+                    </p>
+                  </>
+                )}
+
+                {parseData.duplicateNames.length > 0 && (
+                  <>
+                    <div className={styles.reviewLabel}>Names listed more than once</div>
+                    {parseData.duplicateNames.map((d) => (
+                      <div key={d.key} className={`${styles.rosterChangeRow} ${styles.fuzzy}`}>
+                        <div className={styles.rosterChangeText}>
+                          ⚠ <strong>{d.name}</strong> appears {d.entries.length} times:{" "}
+                          {d.entries.map((e) => `${e.teamName} (avg ${e.realAverage})`).join(", ")}
+                        </div>
+                        <div className={styles.rosterChangeActions}>
+                          {d.entries.map((e, i) => {
+                            const label = `${e.teamName}, avg ${e.realAverage}`;
+                            const repeated = d.entries.findIndex(
+                              (o) => o.teamName === e.teamName && o.realAverage === e.realAverage
+                            );
+                            if (repeated !== i) return null;
+                            return (
+                              <button
+                                key={i}
+                                type="button"
+                                className={styles.btnAccept}
+                                disabled={uploadStatus === "uploading"}
+                                onClick={() => handleDuplicate(d.key, i)}
+                              >
+                                Same person: use {label}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            className={styles.btnIgnore}
+                            disabled={uploadStatus === "uploading"}
+                            onClick={() => handleDuplicate(d.key, "two")}
+                          >
+                            Two different people
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    <p className={styles.helpNote}>
+                      Answer these first. Each answer re-reads the sheet and clears the roster and
+                      name-match choices below.
                     </p>
                   </>
                 )}
