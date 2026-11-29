@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { getCurrentSeason } from "@/lib/currentSeason";
 import { canViewContactInfo } from "@/lib/canViewContactInfo";
 import { normalizeEmail } from "@/lib/normalizeEmail";
+import { financeScope } from "@/lib/finance/financeScope";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -31,7 +32,7 @@ async function getMembership(bowlerId, seasonId) {
 // in the league/season the modal was opened from — that's the only row
 // the Team Captain checkbox is ever editable for, since is_captain
 // lives per league_membership (one per season), not per bowler.
-async function loadLeagues(bowlerId, currentSeasonId, includeFinance = false) {
+async function loadLeagues(bowlerId, currentSeasonId, scope = null) {
   const rows = await sql`
     SELECT s.id AS season_id, l.name AS league_name, lm.team_id, t.team_name, lm.real_average, lm.is_captain
     FROM league_memberships lm
@@ -41,12 +42,12 @@ async function loadLeagues(bowlerId, currentSeasonId, includeFinance = false) {
     WHERE lm.bowler_id = ${bowlerId}
     ORDER BY s.id DESC
   `;
-  // Finance (owed/paid/final-2) is attached only when the caller has
-  // already established the viewer may see it — own card, officer or
-  // admin. When includeFinance is false the key is never present at
-  // all, so there is nothing for the client to leak or hide.
+  // Finance (owed/paid/final-2) is attached only for the seasons the
+  // viewer may see (see lib/finance/financeScope.js). Otherwise the key
+  // is never present at all, so there is nothing for the client to leak
+  // or hide.
   const financeBySeason = new Map();
-  if (includeFinance) {
+  if (scope !== null) {
     const finRows = await sql`
       SELECT fr.season_id, fr.weeks, fr.paid, fr.owed, fr.final2_applies, fr.final2_marked,
              fr.in_arrears, to_char(fm.as_of, 'YYYY-MM-DD') AS as_of,
@@ -56,6 +57,7 @@ async function loadLeagues(bowlerId, currentSeasonId, includeFinance = false) {
       WHERE fr.bowler_id = ${bowlerId}
     `;
     for (const f of finRows) {
+      if (scope !== "all" && f.season_id !== scope) continue;
       financeBySeason.set(f.season_id, {
         weeks: f.weeks,
         paid: Number(f.paid),
@@ -70,7 +72,7 @@ async function loadLeagues(bowlerId, currentSeasonId, includeFinance = false) {
   }
 
   return rows.map((r) => ({
-    ...(includeFinance && financeBySeason.has(r.season_id)
+    ...(financeBySeason.has(r.season_id)
       ? { finance: financeBySeason.get(r.season_id) }
       : {}),
     league: r.league_name,
@@ -116,9 +118,6 @@ export async function GET(req, { params }) {
   const { isAdminViewer, isOfficerViewer, viewerBowlerId } = await getViewerContext(email);
   const isOwnCard = viewerBowlerId === bowlerId;
   const editable = isAdminViewer || isOfficerViewer || isOwnCard;
-  // Money details: the bowler themself, officers and admins only. Not
-  // teammates, not captains (revisit if captains should see their team).
-  const canViewFinance = isOwnCard || isAdminViewer || isOfficerViewer;
 
   // The viewer's contact-visibility tiering is scoped to whichever
   // league's roster page this request came from — a shared team in
@@ -126,11 +125,21 @@ export async function GET(req, { params }) {
   // and vice versa. Fetched before loadLeagues so it can flag which of
   // this bowler's league rows is the one the captain checkbox applies to.
   const season = await getCurrentSeason(leagueSlug);
-  const [viewerMembership, targetMembership, leagues] = await Promise.all([
+  const [viewerMembership, targetMembership] = await Promise.all([
     getMembership(viewerBowlerId, season?.id),
     getMembership(bowlerId, season?.id),
-    loadLeagues(bowlerId, season?.id ?? null, canViewFinance),
   ]);
+  // Money details: the bowler themself, officers and admins; a captain
+  // sees teammates for this season only. Not other teammates.
+  const scope = financeScope({
+    isAdmin: isAdminViewer,
+    isOfficer: isOfficerViewer,
+    isOwnCard,
+    viewerMembership,
+    targetMembership,
+    seasonId: season?.id ?? null,
+  });
+  const leagues = await loadLeagues(bowlerId, season?.id ?? null, scope);
   const canViewContact = canViewContactInfo({
     isAdmin: isAdminViewer,
     isOfficer: isOfficerViewer,

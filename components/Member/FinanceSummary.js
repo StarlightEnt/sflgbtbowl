@@ -19,8 +19,8 @@ function formatDay(date) {
 }
 
 // Rendered only when the API sent a `finance` object, i.e. the viewer is
-// allowed to see it (own card, officer, admin). This component never
-// decides visibility — the route does.
+// allowed to see it (own card, officer, admin, or captain viewing a
+// teammate). This component never decides visibility — the route does.
 export default function FinanceSummary({ finance }) {
   const asOf = parseDay(finance.asOf);
   const deadline = parseDay(finance.final2Deadline);
