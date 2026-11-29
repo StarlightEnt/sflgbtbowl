@@ -5,6 +5,8 @@ import { formatPoints, formatRecord } from "@/lib/formatPoints";
 import { getFlaggedTeamIds } from "@/lib/teamFlags";
 import VenueLink from "@/components/Venues/VenueLink";
 import PrebowlForm from "@/components/Dashboard/PrebowlForm";
+import { buildWeekOptions, defaultWeekNumber, getLeagueRules } from "@/lib/scheduling/rules";
+import { getScheduleWeeks, getSubmitterTeam, getTeamMembers } from "@/lib/scheduling/context";
 import StandingSheetsDownload from "@/components/Dashboard/StandingSheetsDownload";
 import styles from "./page.module.scss";
 
@@ -58,7 +60,7 @@ export default async function LeagueDashboardPage({ params }) {
 
   const thisWeekNumber = lastCompletedWeek ? lastCompletedWeek + 1 : 1;
 
-  const [totalWeeksRows, thisWeekScheduleRows, lastWeekResults, teamStandings, standingSheets, scheduleWeeks] = await Promise.all([
+  const [totalWeeksRows, thisWeekScheduleRows, lastWeekResults, teamStandings, standingSheets] = await Promise.all([
     sql`SELECT MAX(week_number) AS total_weeks FROM schedule WHERE season_id = ${season.id}`,
     sql`
       SELECT * FROM schedule WHERE season_id = ${season.id} AND week_number = ${thisWeekNumber}
@@ -84,11 +86,6 @@ export default async function LeagueDashboardPage({ params }) {
       WHERE ss.season_id = ${season.id}
       ORDER BY ss.week_number ASC
     `,
-    sql`
-      SELECT week_number, week_date FROM schedule
-      WHERE season_id = ${season.id}
-      ORDER BY week_number ASC
-    `,
   ]);
 
   // Not season-scoped, but league-tagged: only announcements tagged for
@@ -113,27 +110,34 @@ export default async function LeagueDashboardPage({ params }) {
   const session = await auth();
   const email = session?.user?.email ?? null;
 
-  let prebowlAuthState = "signed-out";
-  let captainTeam = null;
-  if (email) {
-    const bowlerRows = await sql`SELECT id FROM bowlers WHERE lower(email) = lower(${email})`;
-    if (bowlerRows.length > 0) {
-      const membershipRows = await sql`
-        SELECT lm.team_id, t.team_name
-        FROM league_memberships lm
-        JOIN teams t ON t.id = lm.team_id
-        WHERE lm.bowler_id = ${bowlerRows[0].id}
-          AND lm.season_id = ${season.id}
-          AND lm.is_captain = true
-      `;
-      if (membershipRows.length > 0) {
-        prebowlAuthState = "captain";
-        captainTeam = { id: membershipRows[0].team_id, name: membershipRows[0].team_name };
-      } else {
-        prebowlAuthState = "not-captain";
-      }
-    } else {
-      prebowlAuthState = "not-captain";
+  // Pre-bowl/makeup form: any bowler on a team this season. The API route
+  // re-checks everything; this only decides what to draw.
+  const requestRules = getLeagueRules(slug);
+  let prebowlProps = { authState: email ? "not-eligible" : "signed-out" };
+  if (!requestRules) {
+    prebowlProps = { authState: "unavailable" };
+  } else if (email) {
+    const mine = await getSubmitterTeam(email, season.id);
+    if (mine) {
+      const [members, weeks] = await Promise.all([
+        getTeamMembers(mine.teamId, season.id),
+        getScheduleWeeks(season.id),
+      ]);
+      const options = buildWeekOptions(weeks, requestRules);
+      prebowlProps = {
+        authState: "eligible",
+        team: { id: mine.teamId, name: mine.teamName },
+        // Names and ids only: email addresses stay on the server.
+        members: members.map((m) => ({ id: m.id, name: m.name })),
+        seasonId: season.id,
+        options,
+        defaults: {
+          prebowl: defaultWeekNumber(options.prebowl),
+          makeup: defaultWeekNumber(options.makeup),
+        },
+        teamMakeupOnly: requestRules.teamMakeupOnly,
+        startTimeLabel: requestRules.startTimeLabel,
+      };
     }
   }
 
@@ -235,17 +239,12 @@ export default async function LeagueDashboardPage({ params }) {
             <div className={styles.card}>
               <h2>Schedule a pre-bowl or makeup</h2>
               <p className={styles.prebowlIntro}>
-                Only Team Captains will be able to request pre-bowl or makeup games for a week
-                they can&apos;t make it. Please select your team from the drop down list below,
-                choose pre-bowl or makeup from the two choices, and select the date you will have
-                completed the pre-bowl or makeup.
+                Any bowler on a team can request a pre-bowl or makeup for themselves or their
+                teammates. Log in, choose the request type, bowler(s) and week, and pick the date
+                it will be completed. Requests are submitted for approval and emailed to the
+                officers and team captains.
               </p>
-              <PrebowlForm
-                authState={prebowlAuthState}
-                team={captainTeam}
-                seasonId={season.id}
-                weeks={scheduleWeeks}
-              />
+              <PrebowlForm {...prebowlProps} />
             </div>
           </div>
 
