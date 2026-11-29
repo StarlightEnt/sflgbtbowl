@@ -19,8 +19,8 @@ function formatDay(date) {
 }
 
 // Rendered only when the API sent a `finance` object, i.e. the viewer is
-// allowed to see it (own card, officer, admin). This component never
-// decides visibility — the route does.
+// allowed to see it (own card, officer, admin, or captain viewing a
+// teammate). This component never decides visibility — the route does.
 export default function FinanceSummary({ finance }) {
   const asOf = parseDay(finance.asOf);
   const deadline = parseDay(finance.final2Deadline);
@@ -59,7 +59,10 @@ export default function FinanceSummary({ finance }) {
       {final2}
       {finance.inArrears && (
         <div className={`${styles.final2} ${styles.warn}`}>
-          ⚠ Your team position is behind on payments — check in with an officer
+          ⚠{" "}
+          {finance.ownCard
+            ? "Your team position is behind on payments — check in with an officer"
+            : "This bowler's team position is behind on payments"}
         </div>
       )}
       {asOf && <div className={styles.asOf}>Payments updated {formatDay(asOf)}</div>}
