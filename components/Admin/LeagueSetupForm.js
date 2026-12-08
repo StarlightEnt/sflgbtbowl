@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import styles from "./LeagueSetupForm.module.scss";
 
@@ -23,6 +23,9 @@ function slugify(name) {
     .replace(/-+/g, "-");
 }
 
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const ALLOWED_LOGO_TYPES = ["image/png", "image/jpeg", "image/svg+xml", "image/webp"];
+
 const BLANK_FORM = { id: null, name: "", slug: "", dayOfWeek: "", venueId: "", bowlComLssId: "" };
 
 export default function LeagueSetupForm({ initialLeagues, venues = [] }) {
@@ -34,6 +37,12 @@ export default function LeagueSetupForm({ initialLeagues, venues = [] }) {
   const [slugTouched, setSlugTouched] = useState(false);
   const [saveStatus, setSaveStatus] = useState("idle");
   const [saveError, setSaveError] = useState("");
+
+  const [logoFile, setLogoFile] = useState(null);
+  const [logoPreview, setLogoPreview] = useState(null);
+  const [removeLogo, setRemoveLogo] = useState(false);
+  const [logoError, setLogoError] = useState("");
+  const logoInputRef = useRef(null);
 
   // Called only from the save handler below (a user action, not on
   // mount) — the initial list comes from the server via initialLeagues,
@@ -53,11 +62,21 @@ export default function LeagueSetupForm({ initialLeagues, venues = [] }) {
     }
   }
 
+  // existingUrl is the league's saved logo (edit) or null (new league).
+  function resetLogo(existingUrl = null) {
+    setLogoFile(null);
+    setLogoPreview(existingUrl);
+    setRemoveLogo(false);
+    setLogoError("");
+    if (logoInputRef.current) logoInputRef.current.value = "";
+  }
+
   function startNew() {
     setForm(BLANK_FORM);
     setSlugTouched(false);
     setSaveStatus("idle");
     setSaveError("");
+    resetLogo();
   }
 
   function startEdit(league) {
@@ -72,6 +91,32 @@ export default function LeagueSetupForm({ initialLeagues, venues = [] }) {
     setSlugTouched(true);
     setSaveStatus("idle");
     setSaveError("");
+    resetLogo(league.logo_url ?? null);
+  }
+
+  function handleLogoChange(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!ALLOWED_LOGO_TYPES.includes(file.type)) {
+      setLogoError("Logo must be a PNG, JPG, SVG, or WebP file");
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setLogoError("Logo must be 2MB or smaller");
+      return;
+    }
+    setLogoError("");
+    setLogoFile(file);
+    setLogoPreview(URL.createObjectURL(file));
+    setRemoveLogo(false);
+  }
+
+  function handleRemoveLogo() {
+    setLogoFile(null);
+    setLogoPreview(null);
+    setLogoError("");
+    setRemoveLogo(true);
   }
 
   function handleNameChange(value) {
@@ -86,10 +131,12 @@ export default function LeagueSetupForm({ initialLeagues, venues = [] }) {
     setSaveStatus("saving");
     setSaveError("");
     try {
+      const formData = new FormData();
+      formData.append("input", JSON.stringify({ ...form, removeLogo }));
+      if (logoFile) formData.append("logo", logoFile);
       const res = await fetch("/api/admin/league-setup/save", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: formData,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Save failed");
@@ -226,6 +273,40 @@ export default function LeagueSetupForm({ initialLeagues, venues = [] }) {
               onChange={(e) => setForm((f) => ({ ...f, bowlComLssId: e.target.value }))}
             />
           </div>
+        </div>
+
+        <div className={styles.logoBlock}>
+          <div className={styles.logoLabel}>Logo</div>
+          <div className={styles.cardSub}>PNG, JPG, SVG, or WebP — 2MB maximum.</div>
+          {logoPreview && (
+            <div className={styles.logoPreviewBox}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={logoPreview} alt="" />
+            </div>
+          )}
+          <label className={styles.uploadArea}>
+            <div className={styles.icon}>🖼️</div>
+            <div className={styles.text}>
+              {logoFile
+                ? logoFile.name
+                : logoPreview
+                  ? "Click to replace the logo"
+                  : "Click to browse for a logo"}
+            </div>
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/svg+xml,image/webp"
+              hidden
+              onChange={handleLogoChange}
+            />
+          </label>
+          {logoError && <div className={styles.statusError}>✕ {logoError}</div>}
+          {logoPreview && (
+            <button type="button" className={styles.btnSecondary} onClick={handleRemoveLogo}>
+              Remove logo
+            </button>
+          )}
         </div>
 
         {saveStatus === "error" && <div className={styles.statusError}>✕ {saveError}</div>}

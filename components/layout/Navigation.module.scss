@@ -18,6 +18,9 @@
 }
 
 .wordmark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-size: 1.15rem;
   color: var(--sflgbtbowl-ink);
   text-decoration: none;
@@ -32,6 +35,13 @@
     letter-spacing: 0.06em;
     margin-top: 3px;
   }
+}
+
+.mark {
+  flex: none;
+  display: block;
+  width: 52px;
+  height: 52px;
 }
 
 .navLinks {
@@ -98,6 +108,11 @@
 }
 
 @media (max-width: 760px) {
+  .mark {
+    width: 44px;
+    height: 44px;
+  }
+
   .navLinks {
     gap: 18px;
     font-size: 0.85rem;

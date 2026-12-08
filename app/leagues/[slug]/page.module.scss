@@ -9,6 +9,45 @@
   gap: 16px;
 }
 
+.headMain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px 20px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.headText {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+// White tile so a logo drawn for a light background reads on the dark
+// page. Sized down only: never cropped or upscaled.
+.logoTile {
+  flex: none;
+  background: #fff;
+  padding: 8px;
+  border-radius: 10px;
+  line-height: 0;
+
+  img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 132px;
+    max-height: 100px;
+    object-fit: contain;
+  }
+}
+
+@media (max-width: 760px) {
+  .logoTile img {
+    max-height: 80px;
+  }
+}
+
 .heading {
   font-size: clamp(1.6rem, 3.4vw, 2.3rem);
 }

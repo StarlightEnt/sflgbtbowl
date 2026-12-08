@@ -40,6 +40,25 @@
   gap: 14px;
 }
 
+// White tile so a logo drawn for a light background reads on the dark
+// card. Sized down only: never cropped or upscaled.
+.logoTile {
+  align-self: flex-start;
+  background: #fff;
+  padding: 8px;
+  border-radius: 10px;
+  line-height: 0;
+
+  img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 132px;
+    max-height: 100px;
+    object-fit: contain;
+  }
+}
+
 .dayTag {
   font-size: 0.72rem;
   font-weight: 700;
@@ -70,5 +89,11 @@
 @media (max-width: 860px) {
   .grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .logoTile img {
+    max-height: 80px;
   }
 }

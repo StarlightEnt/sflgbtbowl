@@ -14,8 +14,13 @@ export default function Navigation({
       <nav className={styles.nav}>
         <div className={styles.navInner}>
           <Link href="/" className={`${styles.wordmark} display`}>
-            SF LGBT BOWLERS
-            <small>WEEKLY LEAGUE BOWLING COMMUNITY</small>
+            {/* alt="" — the wordmark text beside it already names the site. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/sflgbt-mark.svg" alt="" className={styles.mark} />
+            <span>
+              SF LGBT BOWLERS
+              <small>WEEKLY LEAGUE BOWLING COMMUNITY</small>
+            </span>
           </Link>
           <ul className={styles.navLinks}>
             <li>
