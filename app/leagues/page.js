@@ -61,6 +61,12 @@ export default async function LeaguesHubPage() {
       <div className={styles.grid}>
         {cards.map(({ league, season, totalWeeks, teamCount, byeCount }) => (
           <div key={league.id} className={styles.card}>
+            {league.logo_url && (
+              <div className={styles.logoTile}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={league.logo_url} alt={`${league.name} logo`} />
+              </div>
+            )}
             <div className={styles.dayTag}>{league.day_of_week} League</div>
             <div className={`display ${styles.leagueName}`}>{league.name}</div>
             <div className={styles.venue}>

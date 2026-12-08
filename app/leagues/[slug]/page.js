@@ -32,8 +32,13 @@ export default async function LeagueDashboardPage({ params }) {
   if (!season) {
     return (
       <div className={styles.pageHead}>
-        <h1 className={`display ${styles.heading}`}>{league.name}</h1>
-        <p>Season setup for this league hasn&apos;t happened yet — check back soon.</p>
+        <div className={styles.headMain}>
+          <LeagueLogo league={league} />
+          <div className={styles.headText}>
+            <h1 className={`display ${styles.heading}`}>{league.name}</h1>
+            <p>Season setup for this league hasn&apos;t happened yet — check back soon.</p>
+          </div>
+        </div>
       </div>
     );
   }
@@ -154,14 +159,17 @@ export default async function LeagueDashboardPage({ params }) {
   return (
     <>
       <div className={styles.pageHead}>
-        <div>
-          <h1 className={`display ${styles.heading}`}>{league.name}</h1>
-          <p className={styles.seasonName}>{season.name} Season</p>
-          <p className={styles.venue}>
-            {league.day_of_week}
-            {league.venue_name && " · "}
-            <VenueLink league={league} />
-          </p>
+        <div className={styles.headMain}>
+          <LeagueLogo league={league} />
+          <div className={styles.headText}>
+            <h1 className={`display ${styles.heading}`}>{league.name}</h1>
+            <p className={styles.seasonName}>{season.name} Season</p>
+            <p className={styles.venue}>
+              {league.day_of_week}
+              {league.venue_name && " · "}
+              <VenueLink league={league} />
+            </p>
+          </div>
         </div>
         <div className={styles.weekBadge}>
           WEEK {thisWeekNumber}
@@ -357,5 +365,17 @@ export default async function LeagueDashboardPage({ params }) {
         )}
       </section>
     </>
+  );
+}
+
+// Nothing at all when the league has no logo, so the header looks as it
+// did before logos existed.
+function LeagueLogo({ league }) {
+  if (!league.logo_url) return null;
+  return (
+    <div className={styles.logoTile}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={league.logo_url} alt={`${league.name} logo`} />
+    </div>
   );
 }
